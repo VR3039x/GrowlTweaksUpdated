@@ -1,0 +1,21 @@
+/*
+* This file is to be used with the Synthesis UI.
+*
+* It is a pointer, not the patcher. Synthesis clones the repository below, builds it, and adds
+* the patcher to its list. The output plugin name is chosen by the user in Synthesis; nothing
+* here fixes it.
+*
+* Right now the Url is a placeholder. Use it two ways:
+*
+*   1. Local, today: in Synthesis use Add Patcher and point it at this folder as a git repo.
+*      That works because git accepts a local path. No Url needed.
+*   2. Published: replace the Url with the repository this folder is pushed to. Then double
+*      clicking this file adds the patcher to Synthesis.
+*/
+
+{
+  "AddGitPatcher": {
+    "Url": "https://github.com/VR3039x/GrowlTweaksUpdated",
+    "SelectedProject": "GrowlTweaksUpdated.csproj"
+  }
+}

@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    GrowlTweaksUpdated
+    A Synthesis patcher. Console app because that is what Synthesis builds and runs: it invokes
+    the exe with its own arguments, and SynthesisPipeline handles the rest.
+
+    Same project also runs offline, with the offline flag, so the merge can be checked without
+    Synthesis.
+
+    net9.0 with Mutagen 0.54.4 and Synthesis 0.36.6 to match the reference patcher that works on
+    this machine (SpeedAndReachFixesUpdated, built with Synthesis 0.36.3 and Mutagen 0.54.0).
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>GrowlTweaksUpdated</AssemblyName>
+    <RootNamespace>GrowlTweaksUpdated</RootNamespace>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Mutagen.Bethesda.Skyrim" Version="0.54.4" />
+    <PackageReference Include="Mutagen.Bethesda.Synthesis" Version="0.36.6" />
+  </ItemGroup>
+
+</Project>
