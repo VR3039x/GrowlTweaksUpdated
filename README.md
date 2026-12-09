@@ -43,8 +43,10 @@ Published: push the repo, put its URL in `GrowlTweaksUpdated.synth`, then double
 ## Verify without Synthesis
 
 ```
-bin\Release\GrowlTweaksUpdated.exe --offline
+bin\Release\GrowlTweaksUpdated.exe --offline "<path to Growl esp>" "<path to growltweak.esp>" [output.esp]
 ```
+
+Or set `GROWL_ESP` and `GROWLTWEAK_ESP` and omit the arguments.
 
 Loads both plugins from disk, runs the same merge, writes a plugin, reads it back, prints
 `RESULT: PASS` or `FAIL`. Three real bugs were found this way; none would have shown up in a build.
@@ -53,8 +55,9 @@ Loads both plugins from disk, runs the same merge, writes a plugin, reads it bac
 
 - Does not copy Tweaks' own records. Copying renumbers them and breaks the links between them.
 - Does not touch Growl's transform scripts or conditions.
-- Does not guess: three BestialStrength perks are skipped by default because merging them stacks
-  crit damage. See `HANDOFF.md` sec.8.
+- Does not guess: three BestialStrength perks are skipped by default because merging Growl 3.7.2's
+  redesigned versions with Tweaks' 2020 entry points stacks crit damage and armour penetration. They
+  can be enabled in `PatcherConfig.cs` once both versions have been compared in xEdit.
 
 ## Status
 

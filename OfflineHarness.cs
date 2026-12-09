@@ -16,17 +16,29 @@ public static class OfflineHarness
 {
     public static int Run(string[] args)
     {
+        // No machine-specific defaults. Paths come from arguments, then environment variables,
+        // then a usage message. A published tool must not assume anyone else's folder layout.
         var growlPath = args.Length > 0
             ? args[0]
-            : @"D:\MO2 - SSE\mods\Growl - Werebeasts of Skyrim Loose\Growl - Werebeasts of Skyrim.esp";
+            : Environment.GetEnvironmentVariable("GROWL_ESP");
 
         var tweaksPath = args.Length > 1
             ? args[1]
-            : @"D:\MO2 - SSE\mods\Growl - Tweaks\growltweak.esp";
+            : Environment.GetEnvironmentVariable("GROWLTWEAK_ESP");
 
         var outPath = args.Length > 2
             ? args[2]
             : "GrowlTweaksUpdated.esp";
+
+        if (string.IsNullOrWhiteSpace(growlPath) || string.IsNullOrWhiteSpace(tweaksPath))
+        {
+            Console.WriteLine("Usage: GrowlTweaksUpdated --offline <path to Growl esp> <path to growltweak.esp> [output.esp]");
+            Console.WriteLine();
+            Console.WriteLine("Or set GROWL_ESP and GROWLTWEAK_ESP instead of passing arguments.");
+            Console.WriteLine("Example:");
+            Console.WriteLine(@"  GrowlTweaksUpdated --offline ""D:\\mods\\Growl\\Growl - Werebeasts of Skyrim.esp"" ""D:\\mods\\Growl Tweaks\\growltweak.esp""");
+            return 1;
+        }
 
         foreach (var p in new[] { growlPath, tweaksPath })
         {

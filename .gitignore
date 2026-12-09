@@ -1,5 +1,11 @@
 bin/
 obj/
 *.log
+*.err
 *.esp
 .vs/
+
+# Local working notes. Kept on disk, never published.
+START_HERE.md
+HANDOFF.md
+TEST_LEDGER.md
