@@ -1,0 +1,15 @@
+# Normalise line endings in the repository, keep them native on checkout.
+# Files here are authored on Windows and read by dotnet build and by Synthesis on Windows.
+* text=auto
+
+# These must stay byte-exact or the build tools complain.
+*.sln      text eol=crlf
+*.csproj   text eol=crlf
+*.synth    text eol=lf
+*.json     text eol=lf
+*.md       text eol=lf
+*.cs       text eol=lf
+
+# Binary if either ever appears
+*.dll      binary
+*.esp      binary
