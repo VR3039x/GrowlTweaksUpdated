@@ -16,6 +16,19 @@ public static class OfflineHarness
 {
     public static int Run(string[] args)
     {
+        try
+        {
+            return RunChecked(args);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Console.Error.WriteLine($"RESULT: FAIL, {ex.GetBaseException().Message}");
+            return 2;
+        }
+    }
+
+    private static int RunChecked(string[] args)
+    {
         // No machine-specific defaults. Paths come from arguments, then environment variables,
         // then a usage message. A published tool must not assume anyone else's folder layout.
         var growlPath = args.Length > 0
@@ -52,79 +65,115 @@ public static class OfflineHarness
         Console.WriteLine($"[h] growl  {growlPath}");
         Console.WriteLine($"[h] tweaks {tweaksPath}");
 
+        if (args.Length > 3 || string.IsNullOrWhiteSpace(outPath) ||
+            !string.Equals(Path.GetExtension(outPath), ".esp", StringComparison.OrdinalIgnoreCase))
+        {
+            Console.Error.WriteLine("Expected one output .esp path.");
+            return 1;
+        }
+
+        outPath = Path.GetFullPath(outPath);
+        var key = ModKey.FromFileName(Path.GetFileName(outPath));
+        if (key == Program.GrowlKey || key == Program.TweaksKey ||
+            outPath.Equals(Path.GetFullPath(growlPath), StringComparison.OrdinalIgnoreCase) ||
+            outPath.Equals(Path.GetFullPath(tweaksPath), StringComparison.OrdinalIgnoreCase))
+        {
+            Console.Error.WriteLine("The output must not replace or share a name with an input plugin.");
+            return 1;
+        }
+
         var growl = SkyrimMod.CreateFromBinary(growlPath, SkyrimRelease.SkyrimSE);
         var tweaks = SkyrimMod.CreateFromBinary(tweaksPath, SkyrimRelease.SkyrimSE);
+        if (growl.ModKey != Program.GrowlKey || tweaks.ModKey != Program.TweaksKey)
+        {
+            Console.Error.WriteLine($"Expected {Program.GrowlKey} followed by {Program.TweaksKey}.");
+            return 1;
+        }
 
-        var patch = new SkyrimMod(ModKey.FromFileName("GrowlTweaksUpdated.esp"), SkyrimRelease.SkyrimSE);
+        var patch = new SkyrimMod(key, SkyrimRelease.SkyrimSE);
         patch.ModHeader.MasterReferences.Add(new MasterRef { Master = Program.GrowlKey });
         patch.ModHeader.MasterReferences.Add(new MasterRef { Master = Program.TweaksKey });
-
         var cfg = PatcherConfig.Default();
         Program.Merge(growl, tweaks, patch, cfg);
 
-        Console.WriteLine();
-        Console.WriteLine("=== PERKS  (merged = Growl base + Tweaks additions)");
-        var problems = 0;
-
-        foreach (var rec in patch.Perks)
+        // Stage on the same volume, keeping the filename consistent with the ModKey.
+        var folder = Path.Combine(Path.GetDirectoryName(outPath)!, Path.GetRandomFileName());
+        var temp = Path.Combine(folder, Path.GetFileName(outPath));
+        if (!Directory.Exists(Path.GetDirectoryName(outPath)))
+            throw new DirectoryNotFoundException($"Output directory not found: {outPath}");
+        Directory.CreateDirectory(folder);
+        try
         {
-            var tw = tweaks.Perks.FirstOrDefault(x => x.FormKey == rec.FormKey);
-            var gr = growl.Perks.FirstOrDefault(x => x.FormKey == rec.FormKey);
-            var n = rec.Effects.Count;
-            var gn = gr?.Effects.Count ?? 0;
-            var tn = tw?.Effects.Count ?? 0;
-
-            // No Growl entry point may be lost. Tweaks entries may legitimately dedupe against an
-            // equivalent Growl slot, so the floor is Growl's count, not the maximum.
-            var ok = n >= gn;
-            // More than either input means an entry was appended that Growl already covers by a
-            // different condition signature, which is the shape of a double-dip.
-            var suspect = n > Math.Max(gn, tn);
-            var note = !ok ? "LOST" : suspect ? "SUSPECT duplicate" : "ok";
-            if (!ok) problems++;
-            Console.WriteLine($"  {rec.EditorID,-52} merged={n,2} growl={gn,2} tweaks={tn,2} {note}");
+            patch.WriteToBinary(temp);
+            var saved = SkyrimMod.CreateFromBinary(temp, SkyrimRelease.SkyrimSE);
+            Verify(growl, tweaks, patch, saved, cfg);
+            File.Move(temp, outPath, overwrite: true);
         }
-
-        Console.WriteLine();
-        Console.WriteLine("=== SPELLS");
-        foreach (var rec in patch.Spells)
+        finally
         {
-            var tw = tweaks.Spells.FirstOrDefault(x => x.FormKey == rec.FormKey);
-            var gr = growl.Spells.FirstOrDefault(x => x.FormKey == rec.FormKey);
-            var n = rec.Effects.Count;
-            var gn = gr?.Effects.Count ?? 0;
-            var tn = tw?.Effects.Count ?? 0;
-            var ok = n >= gn;
-            if (!ok) problems++;
-            Console.WriteLine($"  {rec.EditorID,-52} merged={n,2} growl={gn,2} tweaks={tn,2} {(ok ? "ok" : "LOST")}");
+            File.Delete(temp);
+            Directory.Delete(folder);
         }
-
-        Console.WriteLine();
-        Console.WriteLine("=== VALUE OVERRIDES (opt-in records, expected to use Tweaks values)");
-        foreach (var id in cfg.PreferTweaksValues)
-        {
-            var rec = patch.Perks.FirstOrDefault(x => string.Equals(x.EditorID, id, StringComparison.OrdinalIgnoreCase));
-            var gr = growl.Perks.FirstOrDefault(x => string.Equals(x.EditorID, id, StringComparison.OrdinalIgnoreCase));
-            if (rec is null || gr is null)
-            {
-                Console.WriteLine($"  {id,-52} NOT FOUND in merged or growl");
-                problems++;
-                continue;
-            }
-            Console.WriteLine($"  {id,-52} effects merged={rec.Effects.Count} growl={gr.Effects.Count}");
-        }
-
-        patch.WriteToBinary(outPath);
-        var reread = SkyrimMod.CreateFromBinary(outPath, SkyrimRelease.SkyrimSE);
-
-        Console.WriteLine();
-        Console.WriteLine("=== ROUND TRIP");
-        Console.WriteLine($"perks  written={patch.Perks.Count} reread={reread.Perks.Count}");
-        Console.WriteLine($"spells written={patch.Spells.Count} reread={reread.Spells.Count}");
-        Console.WriteLine($"masters: {string.Join(", ", reread.ModHeader.MasterReferences.Select(m => m.Master.FileName))}");
         Console.WriteLine($"file: {outPath}  {new FileInfo(outPath).Length:N0} bytes");
-        Console.WriteLine();
-        Console.WriteLine(problems == 0 ? "RESULT: PASS" : $"RESULT: FAIL, {problems} problem(s)");
-        return problems == 0 ? 0 : 2;
+        Console.WriteLine("RESULT: PASS");
+        return 0;
+    }
+
+    private static void Verify(SkyrimMod growl, SkyrimMod tweaks, SkyrimMod patch,
+        SkyrimMod saved, PatcherConfig cfg)
+    {
+        Console.WriteLine($"perks  written={patch.Perks.Count} reread={saved.Perks.Count}");
+        Console.WriteLine($"spells written={patch.Spells.Count} reread={saved.Spells.Count}");
+        var masters = saved.ModHeader.MasterReferences.Select(m => m.Master).ToHashSet();
+        Console.WriteLine($"masters: {string.Join(", ", masters)}");
+        if (!masters.Contains(Program.GrowlKey) || !masters.Contains(Program.TweaksKey))
+            throw new InvalidDataException("Missing required patch master.");
+
+        var perks = 0;
+        foreach (var tw in tweaks.Perks)
+        {
+            if (tw.FormKey.ModKey == Program.TweaksKey || cfg.ShouldSkip(tw.EditorID) ||
+                !growl.Perks.TryGetValue(tw.FormKey, out var gr)) continue;
+            perks++;
+            if (!saved.Perks.TryGetValue(tw.FormKey, out var rec) ||
+                !patch.Perks.TryGetValue(tw.FormKey, out var expected) ||
+                !rec.Effects.SequenceEqual(expected.Effects) || rec.Effects.Count < gr.Effects.Count)
+                throw new InvalidDataException($"Missing or changed perk effects: {tw.EditorID}");
+            if (!cfg.PreferTweaks(gr.EditorID))
+                for (var i = 0; i < gr.Effects.Count; i++)
+                    if (!rec.Effects[i].Equals(gr.Effects[i]))
+                        throw new InvalidDataException($"Lost Growl effect: {gr.EditorID}[{i}]");
+        }
+
+        var spells = 0;
+        var pending = new HashSet<string>(cfg.PreferTweaksValues, StringComparer.OrdinalIgnoreCase);
+        foreach (var tw in tweaks.Spells)
+        {
+            if (tw.FormKey.ModKey == Program.TweaksKey || cfg.ShouldSkip(tw.EditorID) ||
+                !growl.Spells.TryGetValue(tw.FormKey, out var gr)) continue;
+            spells++;
+            if (!saved.Spells.TryGetValue(tw.FormKey, out var rec) ||
+                !patch.Spells.TryGetValue(tw.FormKey, out var expected) ||
+                !rec.Effects.SequenceEqual(expected.Effects) || rec.Effects.Count < gr.Effects.Count)
+                throw new InvalidDataException($"Missing or changed spell effects: {tw.EditorID}");
+
+            var prefer = cfg.PreferTweaks(gr.EditorID);
+            if (prefer && tw.Effects.Count > 0) pending.Remove(gr.EditorID!);
+            foreach (var source in tw.Effects)
+            {
+                var actual = SpellMerger.FindSlot(rec, source);
+                var original = SpellMerger.FindSlot(gr, source);
+                var target = prefer || original is null ? source : original;
+                if (actual is null || actual.Data?.Magnitude != target.Data?.Magnitude ||
+                    (prefer && (original is null || source.Data is null)))
+                    throw new InvalidDataException($"Wrong spell slot or magnitude: {tw.EditorID} {source.BaseEffect.FormKey}");
+                if (prefer) Console.WriteLine($"[verified] {gr.EditorID} {source.BaseEffect.FormKey} magnitude={actual.Data?.Magnitude}");
+            }
+        }
+        if (pending.Count != 0)
+            throw new InvalidDataException($"Missing value overrides: {string.Join(", ", pending)}");
+        if (perks == 0 || spells == 0 || perks != saved.Perks.Count || spells != saved.Spells.Count ||
+            perks != patch.Perks.Count || spells != patch.Spells.Count)
+            throw new InvalidDataException("Unexpected number of perk or spell overrides.");
     }
 }

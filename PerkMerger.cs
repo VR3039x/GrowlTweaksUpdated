@@ -1,19 +1,7 @@
-using System.Text;
 using Mutagen.Bethesda.Skyrim;
 
 namespace GrowlTweaksUpdated;
 
-/// <summary>
-/// Merges one perk. Growl's current record is the base, so nothing Enai changed is lost.
-///
-/// A perk can hold several entry points that look identical by type and rank and differ only in
-/// their conditions. Rampage is exactly that shape: four entries, all ModAttackDamage, separated
-/// by condition. So the identity of a slot is the entry point type, rank, priority, tab count and
-/// the condition signature, never the type alone.
-///
-/// Two slots are the same slot when those agree, which means a value-only difference collapses to
-/// one slot and Growl's value wins. Distinct conditions keep both.
-/// </summary>
 public static class PerkMerger
 {
     public static (int added, int replaced, int kept) Merge(
@@ -23,133 +11,51 @@ public static class PerkMerger
         PatcherConfig cfg)
     {
         var preferTweaks = cfg.PreferTweaks(growl.EditorID);
-
-        // slot key -> index in patch.Effects
-        var slots = new Dictionary<string, int>(StringComparer.Ordinal);
-        for (var i = 0; i < patch.Effects.Count; i++)
-        {
-            if (patch.Effects[i] is IAPerkEntryPointEffectGetter ep)
-            {
-                slots[SlotKey(ep)] = i;
-            }
-        }
-
         var added = 0;
         var replaced = 0;
         var kept = 0;
-
         foreach (var src in tweaks.Effects)
         {
-            if (src is IAPerkEntryPointEffectGetter ep)
+            var index = FindSlot(patch, src);
+            if (index >= 0 && (!preferTweaks || patch.Effects[index].Equals(src)))
             {
-                var key = SlotKey(ep);
+                kept++;
+                continue;
+            }
 
-                if (slots.TryGetValue(key, out var idx))
-                {
-                    if (!preferTweaks)
-                    {
-                        kept++;
-                        continue;
-                    }
-
-                    var swap = EffectCopy.PerkEffect(src);
-                    if (swap is null)
-                    {
-                        continue;
-                    }
-                    patch.Effects.RemoveAt(idx);
-                    patch.Effects.Insert(idx, swap);
-                    replaced++;
-                    continue;
-                }
-
-                var copy = EffectCopy.PerkEffect(src);
-                if (copy is null)
-                {
-                    continue;
-                }
-                slots[key] = patch.Effects.Count;
+            if (EffectCopy.PerkEffect(src) is not { } copy) continue;
+            if (index < 0)
+            {
                 patch.Effects.Add(copy);
                 added++;
-                continue;
             }
-
-            // Non entry point effects: ability and quest effects. These carry the spell link, so
-            // identity is the type plus that link, never the type alone.
-            var sameIdx = -1;
-            for (var i = 0; i < patch.Effects.Count; i++)
+            else
             {
-                if (SameEffectKind(patch.Effects[i], src))
-                {
-                    sameIdx = i;
-                    break;
-                }
-            }
-
-            if (sameIdx >= 0)
-            {
-                if (!preferTweaks)
-                {
-                    kept++;
-                    continue;
-                }
-
-                var swapAbility = EffectCopy.PerkEffect(src);
-                if (swapAbility is null)
-                {
-                    continue;
-                }
-                patch.Effects.RemoveAt(sameIdx);
-                patch.Effects.Insert(sameIdx, swapAbility);
+                patch.Effects[index] = copy;
                 replaced++;
-                continue;
             }
-
-            var other = EffectCopy.PerkEffect(src);
-            if (other is null)
-            {
-                continue;
-            }
-            patch.Effects.Add(other);
-            added++;
         }
-
         return (added, replaced, kept);
     }
 
-    /// <summary>Same concrete type, and for ability effects the same spell link.</summary>
-    private static bool SameEffectKind(APerkEffect existing, IAPerkEffectGetter candidate)
+    // Small effect lists: compare in place instead of allocating a string key per entry.
+    private static int FindSlot(Perk patch, IAPerkEffectGetter candidate)
     {
-        if (existing.GetType() != candidate.GetType())
+        for (var i = 0; i < patch.Effects.Count; i++)
         {
-            return false;
-        }
-
-        if (existing is IPerkAbilityEffectGetter a && candidate is IPerkAbilityEffectGetter b)
-        {
-            return a.Ability.FormKey == b.Ability.FormKey;
-        }
-
-        return existing.Equals(candidate);
-    }
-
-    private static string SlotKey(IAPerkEntryPointEffectGetter e)
-    {
-        var sb = new StringBuilder(96);
-        sb.Append((int)e.EntryPoint)
-          .Append('/').Append(e.Rank)
-          .Append('/').Append(e.Priority)
-          .Append('/').Append(e.PerkConditionTabCount);
-
-        foreach (var tab in e.Conditions)
-        {
-            sb.Append("|t").Append(tab.RunOnTabIndex);
-            foreach (var c in tab.Conditions)
+            var existing = patch.Effects[i];
+            var same = (existing, candidate) switch
             {
-                sb.Append(",f").Append((int)c.Data.Function)
-                  .Append("o").Append((int)c.CompareOperator);
-            }
+                (IAPerkEntryPointEffectGetter a, IAPerkEntryPointEffectGetter b) =>
+                    a.EntryPoint == b.EntryPoint && a.Rank == b.Rank &&
+                    a.Priority == b.Priority && a.PerkConditionTabCount == b.PerkConditionTabCount &&
+                    a.Conditions.SequenceEqual(b.Conditions),
+                (IPerkAbilityEffectGetter a, IPerkAbilityEffectGetter b) =>
+                    a.Ability.FormKey == b.Ability.FormKey,
+                _ => existing.Equals(candidate)
+            };
+            if (same) return i;
         }
-        return sb.ToString();
+        return -1;
     }
 }
